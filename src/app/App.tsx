@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { LanguageProvider } from './contexts/LanguageContext';
-import { LanguageSelector } from './components/LanguageSelector';
 import { AuthPage } from './components/AuthPage';
 import { Dashboard } from './components/Dashboard';
-
-type AppState = 'language' | 'auth' | 'dashboard';
+import { api } from './lib/api';
 
 interface User {
   name: string;
@@ -13,43 +11,57 @@ interface User {
 }
 
 export default function App() {
-  const [appState, setAppState] = useState<AppState>(() => {
-    const hasSelectedLanguage = localStorage.getItem('language');
-    const hasUser = localStorage.getItem('user');
-    
-    if (!hasSelectedLanguage) return 'language';
-    if (!hasUser) return 'auth';
-    return 'dashboard';
-  });
-
+  // Always start with dashboard, language selector is in header
   const [user, setUser] = useState<User | null>(() => {
     const savedUser = localStorage.getItem('user');
     return savedUser ? JSON.parse(savedUser) : null;
   });
 
-  const handleLanguageComplete = () => {
-    setAppState('auth');
-  };
+  const [showAuthModal, setShowAuthModal] = useState<'login' | 'register' | null>(null);
+
+  useEffect(() => {
+    // If token exists but user is missing/outdated, refresh from backend
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    api.auth
+      .me()
+      .then((me) => {
+        setUser(me);
+        localStorage.setItem('user', JSON.stringify(me));
+      })
+      .catch(() => {
+        // token invalid
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        setUser(null);
+      });
+  }, []);
 
   const handleLogin = (userData: User) => {
     setUser(userData);
     localStorage.setItem('user', JSON.stringify(userData));
-    setAppState('dashboard');
+    setShowAuthModal(null);
   };
 
   const handleLogout = () => {
     setUser(null);
     localStorage.removeItem('user');
-    setAppState('auth');
+    localStorage.removeItem('token');
+    setShowAuthModal(null);
   };
 
   return (
     <LanguageProvider>
-      {appState === 'language' && <LanguageSelector onComplete={handleLanguageComplete} />}
-      {appState === 'auth' && <AuthPage onLogin={handleLogin} />}
-      {appState === 'dashboard' && user && (
-        <Dashboard user={user} onLogout={handleLogout} />
-      )}
+      <Dashboard 
+        user={user} 
+        onLogout={handleLogout}
+        onOpenAuth={(type) => setShowAuthModal(type)}
+      />
+      <AuthPage 
+        onLogin={handleLogin}
+        openModal={showAuthModal}
+        onCloseModal={() => setShowAuthModal(null)}
+      />
     </LanguageProvider>
   );
 }
